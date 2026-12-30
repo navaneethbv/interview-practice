@@ -143,7 +143,7 @@ function renderMath(root: Element) {
     }
     const wrapper = root.ownerDocument.createElement("span");
     wrapper.dataset.math = "1";
-    wrapper.innerHTML = html;
+    wrapper.append(...parseHtml(html).body.childNodes);
     (display && parent ? parent : k).replaceWith(wrapper);
   }
 }
@@ -155,8 +155,8 @@ function cleanHeading(heading: Element) {
   for (const child of heading.querySelectorAll("*")) {
     if (textOf(child).trim() === "#") child.remove();
   }
-  const html = heading.innerHTML.trimEnd();
-  heading.innerHTML = html.endsWith("#") ? html.slice(0, -1).trimEnd() : html;
+  const last = heading.lastChild;
+  if (last?.nodeType === 3) last.textContent = textOf(last).trimEnd().replace(/#$/, "").trimEnd();
 }
 
 /** Keeps only safe attributes, http(s) links and https or inline images. */
@@ -177,9 +177,15 @@ function sanitizeElement(node: Element) {
 
 function cleanMarkdown(source: Element): string {
   const el = source.cloneNode(true) as Element;
+  // Only markup rendered below may skip sanitizing, so the page cannot claim that marker itself.
+  el.querySelectorAll("[data-math]").forEach((node) => {
+    node.removeAttribute("data-math");
+  });
   renderMath(el);
   el.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach(cleanHeading);
-  el.querySelectorAll("script,style,button,noscript").forEach((node) => node.remove());
+  el.querySelectorAll("script,style,button,noscript,iframe,frame,object,embed").forEach((node) => {
+    node.remove();
+  });
   el.querySelectorAll("*").forEach(sanitizeElement);
   // Unwrap attribute-less wrappers to keep the HTML compact.
   for (const node of el.querySelectorAll("div,span")) {
@@ -199,7 +205,7 @@ function parseViewerBlock(block: Element, file: string): RawBlock | null {
   const md = block.querySelector(".markdownViewer");
   if (md) return { t: "md", html: cleanMarkdown(md) };
   const img = block.querySelector('img[src^="data:"]');
-  if (img) return { t: "data", uri: img.getAttribute("src")!, alt: img.getAttribute("alt") ?? undefined };
+  if (img) return { t: "data", uri: img.getAttribute("src") ?? "", alt: img.getAttribute("alt") ?? undefined };
   const diagram = block.querySelector("svg:not(.sf-hidden)");
   if (diagram) return { t: "svg", svg: diagram.outerHTML };
   const text = textOf(block);
@@ -208,7 +214,7 @@ function parseViewerBlock(block: Element, file: string): RawBlock | null {
 }
 
 function parsePage(file: string): ParsedPage {
-  const document = parseHtml(fs.readFileSync(file, "utf8"));
+  const document = parseHtml(fs.readFileSync(file, "utf8")); // NOSONAR nosemgrep -- file comes from listHtml, which bounds it to the allowlisted source folder
   const rawTitle = textOf(document.querySelector("title"));
   const titleMarker = " - Grokking the Coding Interview";
   const markerIndex = rawTitle.indexOf(titleMarker);

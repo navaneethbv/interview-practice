@@ -181,9 +181,9 @@ export function DailyDashboard({ tasks }: Readonly<{ tasks: LearningTask[] }>) {
                 <MinutesInput
                   label={`Estimated minutes for ${t.title}`}
                   minutes={t.minutes}
-                  onChange={(m) =>
-                    change({ estimates: { ...plan.estimates, [t.id]: m } })
-                  }
+                  onChange={(m) => {
+                    change({ estimates: { ...plan.estimates, [t.id]: m } });
+                  }}
                 />
               </label>
               <BookmarkButton href={t.href} title={t.title} section={t.track} />
@@ -262,7 +262,9 @@ function MinutesInput({
       step={5}
       className="ml-2 w-16 rounded border border-line bg-layer-1 px-2 py-1"
       value={draft ?? minutes}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+      }}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") commit();

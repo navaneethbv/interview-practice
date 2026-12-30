@@ -47,7 +47,7 @@ function outputStream() {
 async function getPyodide() {
   importPyodide();
   if (!pyodideReady) {
-    pyodideReady = loadPyodide({ indexURL: PYODIDE_URL }).then(
+    pyodideReady = self.loadPyodide({ indexURL: PYODIDE_URL }).then(
       (py) => {
         py.setStdout(outputStream());
         py.setStderr(outputStream());
