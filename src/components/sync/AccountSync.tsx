@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { forgetSyncState, syncNow, useAutoSyncStatus } from "@/lib/auto-sync";
+import { forgetSyncState, syncIdle, syncNow, useAutoSyncStatus } from "@/lib/auto-sync";
 import {
   exportPractice,
   importPractice,
@@ -258,11 +258,17 @@ function timeAgo(at: number, now: number) {
   return new Date(at).toLocaleString();
 }
 
-function SignedIn({ config, session }: { config: SyncConfig; session: SyncSession }) {
+type SignedInProps = Readonly<{
+  config: SyncConfig;
+  session: SyncSession;
+  /** Reports a result that must outlive this signed-in view. */
+  onSignedOut: (notice: string) => void;
+}>;
+
+function SignedIn({ config, session, onSignedOut }: SignedInProps) {
   const status = useAutoSyncStatus();
   const [busy, setBusy] = useState(false);
   const [removeLocal, setRemoveLocal] = useState(false);
-  const [message, setMessage] = useState("");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -273,13 +279,18 @@ function SignedIn({ config, session }: { config: SyncConfig; session: SyncSessio
     try {
       // Push the latest practice before leaving, unless it is being removed anyway.
       if (!removeLocal) await syncNow().catch(() => undefined);
-      await new SyncClient(config).signOut(session).catch(() => undefined);
-      forgetSyncState(removeLocal);
-      setMessage(
+      // Clears the local session immediately; revoking it on the server may take longer.
+      const revoked = new SyncClient(config).signOut(session).catch(() => undefined);
+      if (removeLocal) {
+        await syncIdle();
+        forgetSyncState(true);
+      }
+      onSignedOut(
         removeLocal
           ? "Signed out and removed this account's practice from this browser."
           : "Signed out. Practice in this browser is kept.",
       );
+      await revoked;
     } finally {
       setBusy(false);
     }
@@ -360,7 +371,7 @@ function SignedIn({ config, session }: { config: SyncConfig; session: SyncSessio
         </label>
       </div>
       <p role="status" aria-live="polite" className="text-sm text-fg-2">
-        {message}
+        {busy ? "Signing out…" : ""}
       </p>
     </div>
   );
@@ -376,6 +387,7 @@ export function AccountSync() {
   });
   const config = setup.config;
   const session = useSession(config);
+  const [notice, setNotice] = useState("");
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-line bg-layer-1 p-5 sm:p-7">
@@ -393,8 +405,15 @@ export function AccountSync() {
             </p>
           </div>
         )}
-        {config && !session && <SignIn config={config} />}
-        {config && session && <SignedIn config={config} session={session} />}
+        {config && !session && (
+          <>
+            <p role="status" aria-live="polite" className="mt-3 text-sm font-medium">
+              {notice}
+            </p>
+            <SignIn config={config} />
+          </>
+        )}
+        {config && session && <SignedIn config={config} session={session} onSignedOut={setNotice} />}
       </section>
       {config && session && (
         <details className="rounded-2xl border border-line bg-layer-1 p-5 sm:p-7">
@@ -405,7 +424,7 @@ export function AccountSync() {
             Automatic sync merges both copies. Use these tools to inspect the copies or to
             replace one with the other after downloading a recovery file.
           </p>
-          <ManualSync config={config} session={session} />
+          <ManualSync config={config} session={session} onSignedOut={setNotice} />
         </details>
       )}
     </div>
@@ -413,7 +432,7 @@ export function AccountSync() {
 }
 
 /** The original reviewed snapshot transfer, kept for explicit recovery. */
-function ManualSync({ config, session }: { config: SyncConfig; session: SyncSession }) {
+function ManualSync({ config, session, onSignedOut }: SignedInProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [review, setReview] = useState<Review | null>(null);
@@ -475,8 +494,11 @@ function ManualSync({ config, session }: { config: SyncConfig; session: SyncSess
         throw new Error("There is no cloud snapshot to delete.");
       await client.delete(session, review.cloud.revision);
       // Signed in, automatic sync would upload this browser's copy straight back.
+      const revoked = client.signOut(session).catch(() => undefined);
+      await syncIdle();
       forgetSyncState(false);
-      await client.signOut(session).catch(() => undefined);
+      onSignedOut("Deleted the cloud snapshot and signed out. Practice in this browser is kept.");
+      await revoked;
       return;
     }
     setConfirm(null);

@@ -1,5 +1,6 @@
 import { Sandbox } from "@vercel/sandbox";
 import { CPP_COMPILE_ARGS, runCppLocally, runGoLocally, runJavaLocally, type CompiledRunResult } from "@/lib/judge/local-java";
+import { clientAddress, createRateLimiter } from "@/lib/rate-limit";
 import { isCrossOrigin } from "@/lib/same-origin";
 
 export const maxDuration = 60;
@@ -8,6 +9,8 @@ const MAX_SOURCE_BYTES = 512 * 1024;
 const RUN_TIMEOUT_SECONDS = 10;
 const MAX_OUTPUT = 2_000_000;
 const DIR = "/vercel/sandbox";
+/** Every run boots a billed sandbox; this is far above what one person can use by hand. */
+const retryAfter = createRateLimiter(30, 60_000);
 
 type ServerLang = "java" | "cpp" | "go";
 type Files = Record<string, string>;
@@ -65,6 +68,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ lang: string }
   }
   const { lang } = await ctx.params;
   if (!isServerLang(lang)) return Response.json({ error: "Unknown language." }, { status: 404 });
+
+  const wait = retryAfter(clientAddress(req.headers));
+  if (wait) return Response.json({ error: "Too many runs." }, { status: 429, headers: { "Retry-After": String(wait) } });
+  // JSON escaping can double the source, so this only rejects bodies that could never fit.
+  if (Number(req.headers.get("content-length")) > MAX_SOURCE_BYTES * 3) {
+    return Response.json({ error: "Source is too large." }, { status: 413 });
+  }
 
   let body: Record<string, unknown>;
   try {

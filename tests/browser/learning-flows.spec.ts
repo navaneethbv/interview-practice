@@ -72,6 +72,31 @@ test("saved lesson and editable mistake survive reload and keep the source link"
   ).toBeVisible();
 });
 
+test("a rejected mistake keeps everything already typed", async ({ page }) => {
+  await page.goto("/practice/notebook");
+  await page.getByLabel("Question or topic").fill("Binary search bounds");
+  await page.getByLabel("Internal link (optional)").fill("https://example.com");
+  await page.getByLabel("My mistaken reasoning").fill("Off by one");
+  await page.getByRole("button", { name: "Add mistake", exact: true }).click();
+  await expect(page.getByText("optional internal site link beginning with /")).toBeVisible();
+  await expect(page.getByLabel("My mistaken reasoning")).toHaveValue("Off by one");
+  await page.getByLabel("Internal link (optional)").fill("/practice");
+  await page.getByRole("button", { name: "Add mistake", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Binary search bounds" })).toBeVisible();
+  await expect(page.getByLabel("My mistaken reasoning")).toHaveValue("");
+});
+
+test("task estimates can be typed digit by digit", async ({ page }) => {
+  await page.goto("/practice/today");
+  const minutes = page.getByLabel(/^Estimated minutes for /).first();
+  const label = await minutes.getAttribute("aria-label");
+  await minutes.selectText();
+  await minutes.pressSequentially("15");
+  await minutes.press("Enter");
+  await page.reload();
+  await expect(page.getByLabel(label!, { exact: true })).toHaveValue("15");
+});
+
 test("BA bookmark hashes stay navigable after using lesson controls", async ({
   page,
 }) => {

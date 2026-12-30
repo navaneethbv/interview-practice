@@ -19,6 +19,15 @@ const viewports = [
   { name: "large", width: 2560, height: 1440 },
 ];
 
+test("responses carry the security headers", async ({ request }) => {
+  const headers = (await request.get("/")).headers();
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(headers["x-powered-by"]).toBeUndefined();
+});
+
 for (const viewport of viewports) {
   test(`learning platform smoke at ${viewport.name} size`, async ({ page }) => {
     await page.setViewportSize(viewport);

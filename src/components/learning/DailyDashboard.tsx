@@ -178,19 +178,12 @@ export function DailyDashboard({ tasks }: Readonly<{ tasks: LearningTask[] }>) {
               </label>
               <label className="text-xs text-fg-2">
                 <span>Minutes</span>
-                <input
-                  aria-label={`Estimated minutes for ${t.title}`}
-                  type="number"
-                  min={5}
-                  max={120}
-                  step={5}
-                  className="ml-2 w-16 rounded border border-line bg-layer-1 px-2 py-1"
-                  value={t.minutes}
-                  onChange={(e) => {
-                    const m = Number(e.target.value);
-                    if (Number.isInteger(m) && m >= 5 && m <= 120)
-                      change({ estimates: { ...plan.estimates, [t.id]: m } });
-                  }}
+                <MinutesInput
+                  label={`Estimated minutes for ${t.title}`}
+                  minutes={t.minutes}
+                  onChange={(m) =>
+                    change({ estimates: { ...plan.estimates, [t.id]: m } })
+                  }
                 />
               </label>
               <BookmarkButton href={t.href} title={t.title} section={t.track} />
@@ -240,6 +233,41 @@ export function DailyDashboard({ tasks }: Readonly<{ tasks: LearningTask[] }>) {
         </ul>
       </details>
     </>
+  );
+}
+
+/** Commits when typing ends: the plan drops tasks over budget, so a half-typed number must not count. */
+function MinutesInput({
+  label,
+  minutes,
+  onChange,
+}: Readonly<{
+  label: string;
+  minutes: number;
+  onChange: (minutes: number) => void;
+}>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  function commit() {
+    const value = Number(draft ?? minutes);
+    if (Number.isInteger(value) && value >= 5 && value <= 120 && value !== minutes)
+      onChange(value);
+    setDraft(null);
+  }
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      min={5}
+      max={120}
+      step={5}
+      className="ml-2 w-16 rounded border border-line bg-layer-1 px-2 py-1"
+      value={draft ?? minutes}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+      }}
+    />
   );
 }
 

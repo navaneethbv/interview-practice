@@ -10,20 +10,14 @@ import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
  * an infinite loop in user code.
  */
 const TYPESCRIPT_VERSION = "5.9.3"; // same version the test generator uses locally
-let tsLoadError = null;
-
-function loadTypeScript() {
-  if (self.ts || tsLoadError) return;
-  try {
-    importScripts(`https://cdn.jsdelivr.net/npm/typescript@${TYPESCRIPT_VERSION}/lib/typescript.js`);
-  } catch (e) {
-    tsLoadError = e;
-  }
-}
 
 function transpile(code) {
-  loadTypeScript();
-  if (!self.ts) return { error: `Could not load the TypeScript compiler: ${tsLoadError?.message ?? "unknown error"}` };
+  try {
+    // Not remembered on failure, so the next run retries the download.
+    if (!self.ts) importScripts(`https://cdn.jsdelivr.net/npm/typescript@${TYPESCRIPT_VERSION}/lib/typescript.js`);
+  } catch (e) {
+    return { error: `Could not load the TypeScript compiler: ${e?.message ?? "unknown error"}` };
+  }
   const ts = self.ts;
   const out = ts.transpileModule(code, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None, removeComments: false, noEmitOnError: false },
@@ -82,7 +76,7 @@ self.onmessage = async (event) => {
       if (result.error) {
         const error = context.dump(result.error);
         result.error.dispose();
-        throw new Error([error.name, error.message, error.stack].filter(Boolean).join("\n") || String(error));
+        throw new Error([error?.name, error?.message, error?.stack].filter(Boolean).join("\n") || String(error));
       }
       result.value.dispose();
     } finally {

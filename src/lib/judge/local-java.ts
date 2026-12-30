@@ -23,11 +23,12 @@ function run(cmd: string, args: string[], cwd: string, timeoutMs: number): Promi
       timedOut = true;
       child.kill("SIGKILL");
     }, timeoutMs);
-    child.stdout.on("data", (d: Buffer) => {
-      if (stdout.length < MAX_OUTPUT) stdout += d.toString("utf8");
+    // Decodes across chunk boundaries, which can fall inside a multi-byte character.
+    child.stdout.setEncoding("utf8").on("data", (d: string) => {
+      if (stdout.length < MAX_OUTPUT) stdout += d;
     });
-    child.stderr.on("data", (d: Buffer) => {
-      if (stderr.length < MAX_OUTPUT) stderr += d.toString("utf8");
+    child.stderr.setEncoding("utf8").on("data", (d: string) => {
+      if (stderr.length < MAX_OUTPUT) stderr += d;
     });
     child.on("error", (err) => {
       clearTimeout(timer);
