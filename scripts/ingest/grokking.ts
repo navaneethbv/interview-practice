@@ -11,8 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import * as cheerio from "cheerio";
-import type { AnyNode, Element } from "domhandler";
+import { JSDOM } from "jsdom";
 import katex from "katex";
 import type { Block, CourseIndex, Lesson, LessonType } from "../../src/lib/content-types";
 
@@ -109,14 +108,18 @@ interface ParsedPage {
   blocks: RawBlock[];
 }
 
-function codeFromEditor($: cheerio.CheerioAPI, el: Element): string {
-  const lines: { top: number; text: string }[] = [];
-  $(el)
-    .find(".view-line")
-    .each((_, l) => {
-      const topMatch = /top:\s*(\d+)/.exec($(l).attr("style") ?? "");
-      lines.push({ top: Number(topMatch?.[1] ?? 0), text: $(l).text().replaceAll(" ", " ") });
-    });
+/** Parses without running scripts or loading subresources (the jsdom defaults). */
+function parseHtml(html: string): Document {
+  return new JSDOM(html).window.document;
+}
+
+const textOf = (node: Node | null | undefined) => node?.textContent ?? "";
+
+function codeFromEditor(el: Element): string {
+  const lines = Array.from(el.querySelectorAll(".view-line"), (line) => ({
+    top: Number(/top:\s*(\d+)/.exec(line.getAttribute("style") ?? "")?.[1] ?? 0),
+    text: textOf(line).replaceAll("\u00a0", " "),
+  }));
   lines.sort((a, b) => a.top - b.top);
   return trimTrailingNewlines(lines.map((l) => l.text.trimEnd()).join("\n"));
 }
@@ -127,92 +130,94 @@ function trimTrailingNewlines(text: string) {
   return text.slice(0, end);
 }
 
-function renderMath($: cheerio.CheerioAPI, root: cheerio.Cheerio<AnyNode>) {
-  root.find(".katex").each((_, k) => {
-    const $k = $(k);
-    const tex = $k.find('annotation[encoding="application/x-tex"]').first().text();
-    const display = $k.parent().hasClass("katex-display");
+function renderMath(root: Element) {
+  for (const k of root.querySelectorAll(".katex")) {
+    const tex = textOf(k.querySelector('annotation[encoding="application/x-tex"]'));
+    const parent = k.parentElement;
+    const display = parent?.classList.contains("katex-display") ?? false;
     let html: string;
     try {
       html = katex.renderToString(tex, { displayMode: display, throwOnError: false, output: "html" });
     } catch {
-      html = `<code>${tex}</code>`;
+      html = `<code>${escapeHtml(tex)}</code>`;
     }
-    (display ? $k.parent() : $k).replaceWith(`<span data-math="1">${html}</span>`);
-  });
+    const wrapper = root.ownerDocument.createElement("span");
+    wrapper.dataset.math = "1";
+    wrapper.innerHTML = html;
+    (display && parent ? parent : k).replaceWith(wrapper);
+  }
 }
 
 const KEEP_ATTRS = new Set(["href", "src", "alt", "colspan", "rowspan"]);
 
-function cleanMarkdown($: cheerio.CheerioAPI, el: Element): string {
-  const $el = $(el).clone();
-  renderMath($, $el);
+function cleanHeading(heading: Element) {
   // Educative headings end with an anchor "#" link.
-  $el.find("h1,h2,h3,h4,h5,h6").each((_, h) => {
-    $(h)
-      .find("*")
-      .filter((__, a) => $(a).text().trim() === "#")
-      .remove();
-    const html = ($(h).html() ?? "").trimEnd();
-    $(h).html(html.endsWith("#") ? html.slice(0, -1).trimEnd() : html);
-  });
-  $el.find("script,style,button,noscript").remove();
-  $el.find("*").each((_, n) => {
-    const node = n as Element;
-    if ($(node).closest("[data-math]").length) return; // keep KaTeX markup intact
-    for (const name of Object.keys(node.attribs ?? {})) {
-      if (!KEEP_ATTRS.has(name)) $(node).removeAttr(name);
-    }
-    if (node.tagName === "a") {
-      if (!/^https?:\/\//i.test($(node).attr("href") ?? "")) $(node).removeAttr("href");
-      else $(node).attr("target", "_blank").attr("rel", "noreferrer");
-    }
-    if (node.tagName === "img" && !/^(https:|data:image\/)/i.test($(node).attr("src") ?? "")) $(node).remove();
-  });
-  // Unwrap attribute-less wrappers to keep the HTML compact.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    $el.find("div,span").each((_, n) => {
-      const node = n as Element;
-      if (Object.keys(node.attribs ?? {}).length) return;
-      $(node).replaceWith($(node).contents());
-      changed = true;
-    });
+  for (const child of heading.querySelectorAll("*")) {
+    if (textOf(child).trim() === "#") child.remove();
   }
-  $el.find("p").each((_, p) => {
-    if (!$(p).text().trim() && !$(p).find("img").length) $(p).remove();
-  });
-  return ($el.html() ?? "").replace(/\n\s*\n/g, "\n").trim();
+  const html = heading.innerHTML.trimEnd();
+  heading.innerHTML = html.endsWith("#") ? html.slice(0, -1).trimEnd() : html;
 }
 
-function parseViewerBlock($: cheerio.CheerioAPI, b: AnyNode, file: string): RawBlock | null {
-  const $b = $(b);
-  const editors = $b.find('[class*="CodeEditorStyled"]');
-  if (editors.length) return { t: "code", code: codeFromEditor($, editors[0] as Element) };
-  const svg = $b.find(".canvas-svg-viewmode svg").first();
-  if (svg.length) return { t: "svg", svg: $.html(svg) };
-  const md = $b.find(".markdownViewer").first();
-  if (md.length) return { t: "md", html: cleanMarkdown($, md[0] as Element) };
-  const img = $b.find('img[src^="data:"]').first();
-  if (img.length) return { t: "data", uri: img.attr("src")!, alt: img.attr("alt") };
-  const diagram = $b.find("svg").not(".sf-hidden").first();
-  if (diagram.length) return { t: "svg", svg: $.html(diagram) };
-  if ($b.text().trim()) console.warn(`  ! unknown block in ${path.basename(file)}: ${$b.text().slice(0, 60)}`);
+/** Keeps only safe attributes, http(s) links and https or inline images. */
+function sanitizeElement(node: Element) {
+  if (node.closest("[data-math]")) return; // keep KaTeX markup intact
+  for (const name of node.getAttributeNames()) {
+    if (!KEEP_ATTRS.has(name)) node.removeAttribute(name);
+  }
+  const tag = node.localName;
+  if (tag === "a") {
+    if (/^https?:\/\//i.test(node.getAttribute("href") ?? "")) {
+      node.setAttribute("target", "_blank");
+      node.setAttribute("rel", "noreferrer");
+    } else node.removeAttribute("href");
+  }
+  if (tag === "img" && !/^(https:|data:image\/)/i.test(node.getAttribute("src") ?? "")) node.remove();
+}
+
+function cleanMarkdown(source: Element): string {
+  const el = source.cloneNode(true) as Element;
+  renderMath(el);
+  el.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach(cleanHeading);
+  el.querySelectorAll("script,style,button,noscript").forEach((node) => node.remove());
+  el.querySelectorAll("*").forEach(sanitizeElement);
+  // Unwrap attribute-less wrappers to keep the HTML compact.
+  for (const node of el.querySelectorAll("div,span")) {
+    if (!node.attributes.length) node.replaceWith(...node.childNodes);
+  }
+  for (const p of el.querySelectorAll("p")) {
+    if (!textOf(p).trim() && !p.querySelector("img")) p.remove();
+  }
+  return el.innerHTML.replace(/\n\s*\n/g, "\n").trim();
+}
+
+function parseViewerBlock(block: Element, file: string): RawBlock | null {
+  const editor = block.querySelector('[class*="CodeEditorStyled"]');
+  if (editor) return { t: "code", code: codeFromEditor(editor) };
+  const svg = block.querySelector(".canvas-svg-viewmode svg");
+  if (svg) return { t: "svg", svg: svg.outerHTML };
+  const md = block.querySelector(".markdownViewer");
+  if (md) return { t: "md", html: cleanMarkdown(md) };
+  const img = block.querySelector('img[src^="data:"]');
+  if (img) return { t: "data", uri: img.getAttribute("src")!, alt: img.getAttribute("alt") ?? undefined };
+  const diagram = block.querySelector("svg:not(.sf-hidden)");
+  if (diagram) return { t: "svg", svg: diagram.outerHTML };
+  const text = textOf(block);
+  if (text.trim()) console.warn(`  ! unknown block in ${path.basename(file)}: ${text.slice(0, 60)}`);
   return null;
 }
 
 function parsePage(file: string): ParsedPage {
-  const $ = cheerio.load(fs.readFileSync(file, "utf8"));
-  const rawTitle = $("title").text();
+  const document = parseHtml(fs.readFileSync(file, "utf8"));
+  const rawTitle = textOf(document.querySelector("title"));
   const titleMarker = " - Grokking the Coding Interview";
   const markerIndex = rawTitle.indexOf(titleMarker);
   const title = (markerIndex >= 0 ? rawTitle.slice(0, markerIndex) : rawTitle).trim();
   const blocks: RawBlock[] = [];
-  $('[class*="ViewerComponentViewStyled"]').each((_, b) => {
-    const block = parseViewerBlock($, b, file);
+  for (const element of document.querySelectorAll('[class*="ViewerComponentViewStyled"]')) {
+    const block = parseViewerBlock(element, file);
     if (block) blocks.push(block);
-  });
+  }
   return { title, blocks };
 }
 
@@ -320,7 +325,7 @@ function splitHtmlAt(html: string, pred: (h: string) => boolean): [string, strin
   const re = /<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
-    const text = cheerio.load(m[1]).text().trim();
+    const text = textOf(parseHtml(m[1]).body).trim();
     if (pred(text)) return [html.slice(0, m.index).trim(), html.slice(m.index).trim(), text];
   }
   return null;
@@ -399,10 +404,10 @@ function difficultyOf(title: string): Lesson["difficulty"] {
 function challengeName(statement: Block[]): string | undefined {
   for (const b of statement) {
     if (b.t !== "html") continue;
-    const $ = cheerio.load(b.html);
-    const h = $("h1,h2,h3").first().text().trim();
+    const { body } = parseHtml(b.html);
+    const h = textOf(body.querySelector("h1,h2,h3")).trim();
     if (h && !/problem statement|problem challenge/i.test(h)) return h;
-    const text = $.root().text().trim();
+    const text = textOf(body).trim();
     for (const marker of [" (easy)", " (medium)", " (hard)"]) {
       const end = text.toLowerCase().indexOf(marker);
       if (end >= 3 && end < 80) return text.slice(0, end + marker.length);
