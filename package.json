@@ -48,7 +48,7 @@
     "jsdom": "^31.3.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "overrides": {
     "dompurify": "^3.5.0"
