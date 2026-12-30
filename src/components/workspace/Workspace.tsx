@@ -75,6 +75,7 @@ export interface WorkspaceNav {
   next: string | null;
 }
 
+const FILE_EXTENSION: Partial<Record<CodeLang, string>> = { python: "py", javascript: "js", typescript: "ts" };
 const SET_ID = /^[a-z0-9-]+$/;
 
 /** Languages the problem supports that also have starter code. */
@@ -148,6 +149,7 @@ function useSplit(initial: number, axis: "x" | "y", min: number, max: number) {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
     };
@@ -155,6 +157,7 @@ function useSplit(initial: number, axis: "x" | "y", min: number, max: number) {
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const dec = axis === "x" ? "ArrowLeft" : "ArrowUp";
@@ -323,6 +326,23 @@ function WorkspaceInner({ id, title, spec, reference, starters, nav: initialNav,
     setCode(starter);
   }
 
+  /** Replaces the draft with a submission, keeping a recovery copy of work that is saved nowhere else. */
+  function loadSubmission(s: Submission) {
+    const starter = starters[s.lang] ?? "";
+    const draft = s.lang === lang ? code : (loadCode(id, s.lang) ?? starter);
+    const savedElsewhere =
+      !draft.trim() || draft === starter || submissions.some((other) => other.lang === s.lang && other.code === draft);
+    if (savedElsewhere) saveCode(id, s.lang, s.code);
+    else if (!resetCode(id, s.lang, draft, s.code)) {
+      setResetError("Could not save a recovery copy of your draft, so the submission was not loaded. Download your draft or free browser storage first.");
+      return;
+    }
+    setResetError("");
+    setLang(s.lang);
+    setCode(s.code);
+    setRecovery(loadRecovery(id, s.lang));
+  }
+
   const names = useMemo(() => (spec ? fieldNames(spec) : []), [spec]);
   const note = spec && spec.kind !== "design" ? compareNote(spec.compare) : undefined;
 
@@ -470,12 +490,7 @@ function WorkspaceInner({ id, title, spec, reference, starters, nav: initialNav,
           <SubmissionList
             id={id}
             submissions={submissions}
-            onLoad={(s) => {
-              setLang(s.lang);
-              setCode(s.code);
-              setRecovery(loadRecovery(id, s.lang));
-              saveCode(id, s.lang, s.code);
-            }}
+            onLoad={loadSubmission}
           />
         </div>
       </div>
@@ -532,13 +547,13 @@ function WorkspaceInner({ id, title, spec, reference, starters, nav: initialNav,
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-1 text-xs text-fg-2">
         <output>{pendingWrites ? "Changes are not saved to this browser" : "Draft saves automatically"}</output>
-        <button type="button" className="text-blue hover:underline" onClick={() => downloadText(`${id.replaceAll(":", "-")}.${lang === "python" ? "py" : lang}`, code)}>Download code</button>
+        <button type="button" className="text-blue hover:underline" onClick={() => downloadText(`${id.replaceAll(":", "-")}.${FILE_EXTENSION[lang] ?? lang}`, code)}>Download code</button>
         {recovery !== null && <button type="button" className="text-blue hover:underline" onClick={() => {
-          if (code !== (starters[lang] ?? "") && !window.confirm("Replace this draft with the version saved before reset? Download your current draft first if you want to keep it.")) return;
+          if (code !== (starters[lang] ?? "") && !window.confirm("Replace this draft with your previous one? Download your current draft first if you want to keep it.")) return;
           restoreCode(id, lang, recovery);
           setCode(recovery);
           setRecovery(loadRecovery(id, lang));
-        }}>Restore pre-reset draft</button>}
+        }}>Restore previous draft</button>}
       </div>
       {resetError && <p role="alert" className="px-3 py-2 text-sm text-bad">{resetError}</p>}
       <div className="min-h-0 flex-1">

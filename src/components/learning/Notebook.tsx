@@ -17,6 +17,8 @@ export function Notebook({
   const today = useLocalDay();
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // Remounts the form with fresh defaults after a save; other changes must not discard typing.
+  const [formVersion, setFormVersion] = useState(0);
   const [showResolved, setShowResolved] = useState(false);
   function submit(data: FormData) {
     const id = editing ?? crypto.randomUUID();
@@ -49,6 +51,7 @@ export function Notebook({
         : [...notes, note],
     );
     setEditing(null);
+    setFormVersion((version) => version + 1);
     setError("");
   }
   const current = notes.find((m) => m.id === editing);
@@ -93,8 +96,12 @@ export function Notebook({
           {editing ? "Edit mistake" : "Capture a mistake"}
         </h2>
         <form
-          key={`${editing ?? "new"}:${notes.length}`}
-          action={submit}
+          key={`${editing ?? "new"}:${formVersion}`}
+          // Not a form action: React clears those fields even when validation fails.
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit(new FormData(event.currentTarget));
+          }}
           className="mt-4 space-y-3"
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -160,7 +167,10 @@ export function Notebook({
               <button
                 type="button"
                 className="text-sm text-fg-2"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setError("");
+                }}
               >
                 Cancel
               </button>
@@ -195,7 +205,10 @@ export function Notebook({
                 key={m.id}
                 note={m}
                 due={!!today && m.dueDate <= today && !m.resolved}
-                onEdit={() => setEditing(m.id)}
+                onEdit={() => {
+                  setEditing(m.id);
+                  setError("");
+                }}
                 onResolve={() =>
                   mistakes.write(
                     notes.map((x) =>

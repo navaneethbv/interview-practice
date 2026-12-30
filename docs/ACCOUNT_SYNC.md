@@ -21,7 +21,7 @@ Without configuration the site makes no cloud requests and the account page says
 - If the cloud row disappears, the next pass re-creates it from the browser instead of deleting local practice.
 - When a browser holds another account's practice (the last account that synced there differs), the first sync asks whether to add it to the new account or replace it with the new account's progress, offering a download first.
   Practice made before ever signing in is added to the account on first sign-in.
-- Sign-out keeps practice in the browser unless **Also remove my practice from this browser** is checked.
+- Sign-out keeps practice in the browser, and the merge base with it so that signing in again does not count the same submissions twice, unless **Also remove my practice from this browser** is checked.
   Use that option on shared devices.
 
 The **Advanced** section keeps the original manual tools: compare counts, upload the local copy, apply the cloud copy after downloading a recovery file, or delete the cloud snapshot.

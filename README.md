@@ -45,7 +45,7 @@ Backups are limited to 20 MiB and remain on your device.
 
 ## Getting started
 
-Requirements: Node.js 22+, Python 3.12+ (for generating test data), and for Java locally a JDK 17+ on your `PATH`.
+Requirements: Node.js 22.22+ (or 24.15+), Python 3.12+ (for generating test data), and for Java locally a JDK 17+ on your `PATH`.
 
 ```bash
 npm install
@@ -163,7 +163,7 @@ vercel env add CODE_SANDBOX_SNAPSHOT_ID production
 An existing `JAVA_SANDBOX_SNAPSHOT_ID` keeps Java working; C++ and Go need the new snapshot.
 If a compiled-language runner is unavailable, users receive retry guidance and keep their draft; infrastructure errors do not count as failed submissions. Requests time out after 65 seconds. For operators, a 503 indicates missing snapshot configuration; a 502 requires checking the server logs and snapshot/toolchain availability.
 Sandbox usage is billed to the Vercel account.
-The run endpoint accepts only same-origin browser requests, but it is not authenticated; enable Vercel Deployment Protection if the site should be private.
+The run endpoint accepts only same-origin browser requests, and limits each address to about 30 runs a minute per server instance, but it is not authenticated; enable Vercel Deployment Protection if the site should be private.
 
 ## Project layout
 

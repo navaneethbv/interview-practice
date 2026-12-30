@@ -18,8 +18,12 @@ const KIND: Record<SearchEntry["k"], { label: string; icon: React.ReactNode }> =
 let indexPromise: Promise<SearchEntry[]> | null = null;
 function loadIndex() {
   indexPromise ??= fetch("/search-index.json")
-    .then((r) => (r.ok ? r.json() : []))
+    .then((r) => {
+      if (!r.ok) throw new Error(`Search index: ${r.status}`);
+      return r.json();
+    })
     .catch(() => {
+      // Not cached, so opening search again retries.
       indexPromise = null;
       return [];
     });

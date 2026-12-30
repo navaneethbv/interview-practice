@@ -192,12 +192,10 @@ function base64Url(bytes: Uint8Array) {
     .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
-/** Only same-origin relative paths survive the OAuth round trip. */
+/** Only same-origin relative paths survive the OAuth round trip. URL parsers drop tabs and
+ * newlines, so "/\t/evil.example" would otherwise navigate to another site. */
 export function safeReturnPath(path: unknown): string {
-  return typeof path === "string" &&
-    path.startsWith("/") &&
-    !path.startsWith("//") &&
-    !path.includes("\\")
+  return typeof path === "string" && /^\/(?!\/)[^\\\s\p{Cc}]*$/u.test(path)
     ? path
     : "/";
 }
@@ -302,8 +300,18 @@ export class SyncClient {
       expiresAt: Date.now() + data.expires_in * 1000,
       signedInAt,
     };
+    return session;
+  }
+  private startSession(value: unknown, signedInAt?: number): SyncSession {
+    const session = this.sessionFrom(value, signedInAt);
     saveSyncSession(this.config, session);
     return session;
+  }
+  private renew(session: SyncSession): Promise<unknown> {
+    return this.request("/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      body: JSON.stringify({ refresh_token: session.refreshToken }),
+    });
   }
   /** Emails a sign-in message. With `link`, the email's link completes a PKCE
    * sign-in at `link.callbackUrl` in this browser; the email may also carry a
@@ -321,7 +329,7 @@ export class SyncClient {
     });
   }
   async verifyCode(email: string, token: string): Promise<SyncSession> {
-    return this.sessionFrom(
+    return this.startSession(
       await this.request("/auth/v1/verify", {
         method: "POST",
         body: JSON.stringify({ email, token, type: "email" }),
@@ -347,13 +355,7 @@ export class SyncClient {
       );
     }
     try {
-      return this.sessionFrom(
-        await this.request("/auth/v1/token?grant_type=refresh_token", {
-          method: "POST",
-          body: JSON.stringify({ refresh_token: current.refreshToken }),
-        }),
-        current.signedInAt,
-      );
+      return this.startSession(await this.renew(current), current.signedInAt);
     } catch (error) {
       // A rejected refresh token ends the session; a network failure does not.
       if (
@@ -431,7 +433,7 @@ export class SyncClient {
       throw new Error(
         "This sign-in link was started in another browser or has expired. Open it in the browser where you asked for it, or start sign-in again.",
       );
-    const session = this.sessionFrom(
+    const session = this.startSession(
       await this.request("/auth/v1/token?grant_type=pkce", {
         method: "POST",
         body: JSON.stringify({ auth_code: code, code_verifier: pending.verifier }),
@@ -439,13 +441,18 @@ export class SyncClient {
     );
     return { session, returnTo: safeReturnPath(pending.returnTo) };
   }
-  async signOut(session: SyncSession) {
+  /** Signs this browser out at once, then revokes the session on the server. An expired access
+   * token is renewed first: without a valid one the refresh token would stay usable. */
+  async signOut(signedIn: SyncSession) {
+    const stored = readSyncSession(this.config);
+    const session = stored?.userId === signedIn.userId ? stored : signedIn;
+    clearSyncSession();
     try {
-      await this.request(
-        "/auth/v1/logout?scope=local",
-        { method: "POST" },
-        session,
-      );
+      const active =
+        session.expiresAt > Date.now() + REFRESH_MARGIN
+          ? session
+          : this.sessionFrom(await this.renew(session), session.signedInAt);
+      await this.request("/auth/v1/logout?scope=local", { method: "POST" }, active);
     } finally {
       clearSyncSession();
     }

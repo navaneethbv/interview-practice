@@ -55,9 +55,9 @@ test("loads optional solution content without publishing walkthroughs as problem
 
 test("syntax highlighting exposes both theme colors without inline color overrides", async () => {
   const { highlight } = await import("./content");
-  const { load } = await import("cheerio");
-  const document = load(await highlight("def total(values):\n    return sum(values)", "python"));
-  const styles = document(".shiki, .shiki span[style]").toArray().map((node) => document(node).attr("style") ?? "");
+  const { JSDOM } = await import("jsdom");
+  const { document } = new JSDOM(await highlight("def total(values):\n    return sum(values)", "python")).window;
+  const styles = Array.from(document.querySelectorAll(".shiki, .shiki span[style]"), (node) => node.getAttribute("style") ?? "");
   assert.ok(styles.length > 1);
   for (const style of styles) {
     assert.match(style, /--shiki-light:/);

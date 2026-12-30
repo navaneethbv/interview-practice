@@ -8,11 +8,16 @@
  * an infinite loop in user code.
  */
 const PYODIDE_VERSION = "0.28.3"; // Python 3.13, same major version the test generator uses locally
-let loadError = null;
+const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+
+/** Called for each load attempt, so a failed download can be retried without reloading the page. */
+function importPyodide() {
+  if (!self.loadPyodide) importScripts(`${PYODIDE_URL}pyodide.js`);
+}
 try {
-  importScripts(`https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/pyodide.js`);
-} catch (e) {
-  loadError = e;
+  importPyodide();
+} catch {
+  // The first run tries again and reports the error.
 }
 
 let pyodideReady = null;
@@ -28,24 +33,24 @@ function flushLine(text) {
   }
 }
 
+/** Writes can end in the middle of a multi-byte character, so each stream decodes incrementally. */
+function outputStream() {
+  const decoder = new TextDecoder();
+  return {
+    write: (buf) => {
+      flushLine(decoder.decode(buf, { stream: true }));
+      return buf.length;
+    },
+  };
+}
+
 async function getPyodide() {
-  if (loadError) throw loadError;
+  importPyodide();
   if (!pyodideReady) {
-    pyodideReady = loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/` }).then(
+    pyodideReady = self.loadPyodide({ indexURL: PYODIDE_URL }).then(
       (py) => {
-        const decoder = new TextDecoder();
-        py.setStdout({
-          write: (buf) => {
-            flushLine(decoder.decode(buf));
-            return buf.length;
-          },
-        });
-        py.setStderr({
-          write: (buf) => {
-            flushLine(decoder.decode(buf));
-            return buf.length;
-          },
-        });
+        py.setStdout(outputStream());
+        py.setStderr(outputStream());
         return py;
       },
     );

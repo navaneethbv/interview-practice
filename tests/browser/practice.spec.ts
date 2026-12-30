@@ -28,9 +28,27 @@ test("drafts survive reload, language switches, cancelled resets and recovery", 
   await page.getByRole("button", { name: "Reset to starter code" }).click();
   await expect(page.locator(".view-lines")).not.toContainText("browser regression draft");
   await page.reload();
-  await page.getByRole("button", { name: "Restore pre-reset draft" }).click();
+  await page.getByRole("button", { name: "Restore previous draft" }).click();
   await expect(page.locator(".view-lines")).toContainText("browser regression draft");
   await page.reload();
+  await expect(page.locator(".view-lines")).toContainText("browser regression draft");
+});
+
+test("loading a submission keeps the unsaved draft recoverable", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("ip:subs:lc:two-sum")) return;
+    localStorage.setItem("ip:subs:lc:two-sum", JSON.stringify([
+      { at: 1, lang: "python", verdict: "Accepted", passed: 1, total: 1, code: "# submitted version" },
+    ]));
+  });
+  await page.goto(problem);
+  await edit(page, draft);
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), codeKey)).toBe(draft);
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await page.getByRole("button", { name: "Load code", exact: true }).click();
+  await expect(page.locator(".view-lines")).toContainText("submitted version");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Restore previous draft" }).click();
   await expect(page.locator(".view-lines")).toContainText("browser regression draft");
 });
 

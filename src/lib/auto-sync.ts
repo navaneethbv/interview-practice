@@ -205,7 +205,11 @@ function browserDeps(config: SyncConfig): SyncDeps {
   };
 }
 
-/** Forget this browser's sync state on sign-out, optionally removing its practice data. */
+/**
+ * Forget what this browser last agreed on with the cloud, optionally removing its practice.
+ * A plain sign-out must not call this: without the base, the next sign-in would count the
+ * same submissions on both sides and double the lifetime totals.
+ */
 export function forgetSyncState(removePractice: boolean) {
   try {
     window.localStorage.removeItem(BASE_KEY);
@@ -246,6 +250,11 @@ export function useAutoSyncStatus(): AutoSyncStatus {
 
 let running: Promise<void> | null = null;
 let rerun = false;
+
+/** Resolves once no sync pass is running, so a pass cannot write practice back after removal. */
+export async function syncIdle(): Promise<void> {
+  while (running) await running;
+}
 
 async function withLock(task: () => Promise<void>): Promise<void> {
   // One tab syncs at a time; the others read its results from localStorage.

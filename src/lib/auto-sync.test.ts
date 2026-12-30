@@ -167,6 +167,18 @@ describe("automatic sync engine", () => {
     assert.equal(shared.ownerId, bob.userId);
   });
 
+  it("does not double lifetime totals when the same person signs out, practises and returns", async () => {
+    const progress = (submissions: number) =>
+      JSON.stringify({ solved: {}, attempted: {}, read: {}, resets: {}, log: {}, totals: { a: [submissions, 1] } });
+    const cloud = new Cloud();
+    const device = new Device({ "ip:progress:v1": progress(5) }, cloud);
+    await device.sync();
+    // Sign-out keeps the stored base with the practice; see forgetSyncState.
+    device.local = { "ip:progress:v1": progress(6) };
+    await device.sync();
+    assert.deepEqual(JSON.parse(device.local["ip:progress:v1"]).totals.a, [6, 1]);
+  });
+
   it("re-seeds a deleted cloud snapshot instead of deleting local practice", async () => {
     const cloud = new Cloud();
     const device = new Device({ "ip:code:a:python": "keep me" }, cloud);

@@ -191,6 +191,35 @@ describe("optional account sync", () => {
       restore();
     }
   });
+  it("revokes the server session on sign-out even when the access token has expired", async () => {
+    const local = new Map<string, string>();
+    const restore = fakeWindow(local);
+    try {
+      const expired = { ...session, expiresAt: Date.now() - 1000 };
+      saveSyncSession(config, expired);
+      const calls: string[] = [];
+      await new SyncClient(
+        config,
+        mock((url, init) => {
+          assert.equal(local.size, 0, "the browser is signed out before any request");
+          calls.push(new URL(url).pathname);
+          if (url.includes("/token"))
+            return json({
+              access_token: "renewed",
+              refresh_token: "rotated",
+              expires_in: 3600,
+              user: { id: userId, email: session.email },
+            });
+          assert.equal(new Headers(init.headers).get("authorization"), "Bearer renewed");
+          return new Response(null, { status: 204 });
+        }),
+      ).signOut(expired);
+      assert.deepEqual(calls, ["/auth/v1/token", "/auth/v1/logout"]);
+      assert.equal(local.size, 0);
+    } finally {
+      restore();
+    }
+  });
   it("refreshes an expiring session and signs out when the refresh token is rejected", async () => {
     const local = new Map<string, string>();
     const restore = fakeWindow(local);
@@ -305,7 +334,7 @@ describe("optional account sync", () => {
     } finally {
       restore();
     }
-    for (const unsafe of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:x", null])
+    for (const unsafe of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:x", "/\t/evil.example", "/\n/evil.example", "/a b", null])
       assert.equal(safeReturnPath(unsafe), "/");
     assert.equal(safeReturnPath("/settings/sync"), "/settings/sync");
   });
