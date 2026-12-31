@@ -187,12 +187,14 @@ src/lib/judge/            spec types, harness generators, grading and runners
 | `npm run dev` | Development server |
 | `npm run build` | Production build |
 | `npm run lint` | ESLint |
-| `npm run typecheck` | TypeScript |
+| `npm run typecheck` | Check the project with TypeScript 7 |
 | `npm test` | Judge unit tests |
 | `npm run tests:build` | Generate and verify expected outputs |
 | `npm run ingest:grokking` | Import the coding course |
 | `npm run ingest:system-design` | Import a system design book |
 | `npm run sandbox:snapshot` | Build the Java Sandbox snapshot |
+
+Use `npm run typecheck` to select the native TypeScript 7 compiler explicitly. Both compiler packages provide a `tsc` executable. The `typescript` package stays at 5.9.3 for ESLint and the local judge, which uses the JavaScript compiler API. Keep that version in sync with `TYPESCRIPT_VERSION` in `scripts/judge/js-worker.mjs`.
 
 The JavaScript worker is generated before development, production builds and unit tests. Submitted code runs in a fresh QuickJS context with no browser globals, networking or module loader; only output and a clock are exposed. The interpreter has a 128 MiB memory limit, and the page terminates the worker after 10 seconds. TypeScript is transpiled before execution.
 
