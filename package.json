@@ -12,7 +12,7 @@
     "sandbox:snapshot": "tsx --env-file-if-exists=.env.local scripts/sandbox/create-code-snapshot.ts",
     "ingest:system-design": "python3 scripts/ingest/system_design.py",
     "test": "node --import tsx --test src/lib/*.test.ts src/lib/judge/*.test.ts && python3 -B -m unittest discover -s scripts/ingest -p 'test_*.py' && python3 -B scripts/judge/test_practice_additions.py",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript7/bin/tsc --noEmit",
     "test:browser": "playwright test",
     "test:browser:install": "playwright install --with-deps chromium",
     "worker:build": "esbuild scripts/judge/js-worker.mjs --bundle --platform=browser --format=iife --target=es2020 --minify --charset=ascii --outfile=public/js-worker.js",
@@ -48,7 +48,8 @@
     "jsdom": "^31.3.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
-    "typescript": "^5"
+    "typescript": "5.9.3",
+    "typescript7": "npm:typescript@^7.1.2"
   },
   "overrides": {
     "dompurify": "^3.5.0"
